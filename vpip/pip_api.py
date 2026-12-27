@@ -8,11 +8,36 @@ from argparse import Namespace
 from typing import List, Optional, Container
 
 from packaging.requirements import Requirement
+from packaging.version import Version
 import packaging.utils
 import case_conversion
 
 from .venv import get_active_venv
 from .execute import execute
+
+def _install_spec(spec: str, upgrade: bool, latest: bool) -> str:
+    if spec.startswith("http"):
+        return spec
+    req = Requirement(spec)
+    if upgrade and not latest and not req.specifier:
+        return f"{req.name}~={get_compatible_version(get_pkg_info(req.name).version)}"
+    return spec
+
+def has_upgrade(spec: str, latest: bool = False) -> bool:
+    """Ask pip whether the package itself would be upgraded in this venv."""
+    # Use the same indexes and version constraints as the real install.
+    # A newer dependency alone should not trigger an eager upgrade.
+    target = _install_spec(spec, upgrade=True, latest=latest)
+    cmd = [
+        "install", "--upgrade", "--dry-run", "--no-deps",
+        "--quiet", "--report", "-", target
+    ]
+    report = json.loads("".join(execute_pip(cmd, capture=True)))
+    if not report["install"]:
+        return False
+    candidate = report["install"][0]["metadata"]
+    installed = get_pkg_info(candidate["name"])
+    return Version(candidate["version"]) > Version(installed.version)
 
 def install(
     packages: List[str],
@@ -42,15 +67,7 @@ def install(
         cmd += " --no-deps"
 
     for spec in packages:
-        if spec.startswith("http"):
-            cmd += " {}".format(spec)
-            continue
-        req = Requirement(spec)
-        if upgrade and not latest and not req.specifier:
-            # compatible update
-            cmd += f" {req.name}~={get_compatible_version(get_pkg_info(req.name).version)}"
-            continue
-        cmd += f" {spec}"
+        cmd += " " + _install_spec(spec, upgrade, latest)
         
     collected = []
     for line in execute_pip(cmd, capture=True):
@@ -58,6 +75,9 @@ def install(
         match = re.match("Installing collected packages:(.+)", line, re.I)
         if match:
             collected = [p.strip() for p in match.group(1).split(",")]
+    if upgrade:
+        # Refresh the entry points cached during the check before linking scripts.
+        inspect_result.pop(get_active_venv(), None)
     return collected
     
 def install_requirements(file="requirements.txt"):
@@ -235,7 +255,7 @@ def create_ns_from_dict(d):
 def execute_pip(cmd, capture=False):
     """Run pip command.
     
-    :arg str cmd: ``pip`` command. It would be prefixed with ``python -m pip``.
+    :arg cmd: Command string or argument list, prefixed with ``python -m pip``.
     :arg bool capture: Whether to capture output.
     """
     prefix = "python "
@@ -244,6 +264,8 @@ def execute_pip(cmd, capture=False):
     prefix += "-m pip "
     if capture:
         prefix += "--no-color "
+    if isinstance(cmd, list):
+        return execute(prefix.split() + cmd, capture)
     return execute(prefix + cmd, capture)
     
 def get_compatible_version(version):

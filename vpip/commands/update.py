@@ -8,7 +8,7 @@ options = [
         "name": ["-g", "--global"],
         "dest": "global_",
         "action": "store_true",
-        "help": "Update packages in the global folder"
+        "help": "Update named global packages or all outdated global packages"
     },
     {
         "name": ["--latest"],
@@ -26,16 +26,25 @@ def run(ns):
     from .. import venv
     
     if ns.global_:
-        if ns.PACKAGE:
-            packages = ns.PACKAGE
-        else:
-            packages = list(venv.iter_global_packages())
-        install.install_global(packages, upgrade=True, latest=ns.latest)
+        packages = ns.PACKAGE or get_outdated_global_packages(ns.latest)
+        if packages:
+            install.install_global(packages, upgrade=True, latest=ns.latest)
     else:
         vv = venv.get_current_venv()
         with vv.activate():
             update_local(ns.PACKAGE, latest=ns.latest)
         
+def get_outdated_global_packages(latest: bool = False) -> List[str]:
+    """Check each global package in its own environment, keeping its original spec."""
+    from .. import pip_api, venv
+
+    packages = []
+    for pkg in venv.iter_global_packages():
+        with venv.get_global_pkg_venv(pkg).activate():
+            if pip_api.has_upgrade(pkg, latest=latest):
+                packages.append(pkg)
+    return packages
+
 def update_local(packages: List[str], latest: bool = False):
     """Update local packages.
     
