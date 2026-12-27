@@ -57,7 +57,11 @@ Update packages and save to the dependency.
 
 By default, this command only chooses a release from the compatible version range. For example: if the current version is ``0.4.5``, the compatible range is ``>=0.4.5,<0.5``; if the current version is ``1.8.7``, the compatible range is ``>=1.8.7,<2``.
 
-If no package is specified, the command updates all local packages in the dependencies.
+Without package names, the command updates all local dependencies.
+With ``-g`` and no package names, it only updates global packages that have
+a newer compatible release. Add ``--latest`` to allow incompatible releases.
+If only a dependency has an update, name the global package explicitly to
+refresh its dependencies.
 
 Options:
 
