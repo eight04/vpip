@@ -14,6 +14,21 @@ from .pip_api import get_compatible_version
 
 LOCK_FILE = "requirements-lock.txt"
 
+def _open_for_update(path: Path):
+    """Preserve the first line ending, defaulting to the platform for new files."""
+    newline = None
+    try:
+        with path.open("rb") as f:
+            first = f.readline()
+    except FileNotFoundError:
+        pass
+    else:
+        if first.endswith(b"\r\n"):
+            newline = "\r\n"
+        elif first.endswith(b"\n"):
+            newline = "\n"
+    return path.open("w", encoding="utf8", newline=newline)
+
 def parse_requirements(text) -> Iterator[Requirement]:
     """Parse requirements text.
 
@@ -101,7 +116,7 @@ class DevUpdater(Updater):
         return "{}=={}".format(name, version)
         
     def write_requirements(self, lines):
-        with self.file.open("w", encoding="utf8") as f:
+        with _open_for_update(self.file) as f:
             for line in lines:
                 f.write(line + "\n")
                 
@@ -222,7 +237,8 @@ class SetupUpdater(ProdUpdater):
         if "install_requires" not in self.config["options"]:
             self.config["options"]["install_requires"] = None
         self.config["options"]["install_requires"].set_values(lines)
-        self.file.write_text(str(self.config).replace("\r", ""), encoding="utf8")
+        with _open_for_update(self.file) as f:
+            f.write(str(self.config).replace("\r", ""))
         if not self.file_py.exists():
             self.file_py.write_text("\n".join([
                 "from setuptools import setup",
@@ -311,7 +327,8 @@ def update_lock():
     from . import pip_api
     from .venv import PREINSTALLED_PACKAGES
     lines = pip_api.freeze(exclude=PREINSTALLED_PACKAGES)
-    Path(LOCK_FILE).write_text("\n".join(lines), encoding="utf8")
+    with _open_for_update(Path(LOCK_FILE)) as f:
+        f.write("\n".join(lines))
 
 def add_dev(packages):
     return update_dependency(DevUpdater(), added=packages)
